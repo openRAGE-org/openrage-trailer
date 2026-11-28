@@ -1,10 +1,12 @@
 """Renders the OpenRAGE trailer frame by frame with Pillow and pipes it into ffmpeg.
 
-    python3 music_v1.py out/music-v1.wav
-    python3 render.py out/openrage-trailer.mp4 out/music-v1.wav
-    python3 render.py out/preview --preview        # stills only
+    python3 render.py OUT.mp4 AUDIO --cut classic|long|short
+    python3 render.py out/preview --preview --cut long     # stills only
 
-Timeline is in bars of the soundtrack (100 BPM, 2.4 s per bar).
+Cuts (all times in seconds, see CUTS below):
+  classic  52.8 s, for the synthesised tracks (100 BPM, 2.4 s bars)
+  long     60 s, for a 120 BPM track with 2 s bars (built on "Fluctuation 5 (60)")
+  short    30 s, same grid as long, without the intro
 """
 import math
 import os
@@ -17,8 +19,6 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMG = os.path.join(HERE, "assets", "screenshots")
 W, H, FPS = 1920, 1080, 30
-BAR = 2.4
-TOTAL = 22 * BAR
 ORANGE = (234, 88, 12)
 ORANGE_D = (194, 65, 12)
 FG = (245, 245, 247)
@@ -177,36 +177,7 @@ def card(frame, name, x, y, w, zoom, focus, alpha):
     frame.alpha_composite(bd, (int(x), int(y)))
 
 
-# ---------------------------------------------------------------- scenes
-def scene_intro(f, t):
-    # bar 0: "January 2022." / bar 1: "Modding never stopped."
-    a, dy = reveal(t, 0.3, 2.3)
-    text(f, "JANUARY 2022", W / 2, 420, "Inter-SemiBold.ttf", 30, ORANGE, a, "c", dy, tracking=8)
-    text(f, "OpenIV ships its last release.", W / 2, 475, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
-    a, dy = reveal(t, 2.5, 4.75, 30)
-    text(f, "But modding never stopped.", W / 2, 490, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
-
-
-def scene_logo(f, t):
-    s, e = 2 * BAR, 4 * BAR
-    if not (s <= t <= e):
-        return
-    lt = t - s
-    a = fade(t, s, e, 0.15, 0.4)
-    # flash on the hit
-    fl = clamp(1 - lt / 0.5) * 0.55
-    if fl > 0:
-        f.alpha_composite(Image.new("RGBA", (W, H), (255, 140, 60, int(255 * fl))))
-    sc = 1.25 - 0.25 * ease_out(lt / 0.8) + 0.03 * lt
-    size = int(200 * sc)
-    lg = logo(size)
-    paste(f, lg, W / 2 - size / 2, 300 - (size - 200) / 2, a)
-    a2, dy = reveal(t, s + 0.35, e, 30)
-    text(f, "OpenRAGE", W / 2, 540, "InterDisplay-Black.ttf", 150, FG, a2, "c", dy)
-    a3, dy = reveal(t, s + 0.8, e, 20)
-    text(f, "The open-source successor to OpenIV", W / 2, 735, "InterDisplay-Medium.ttf", 46, MUTED, a3, "c", dy)
-
-
+# ---------------------------------------------------------------- timeline
 FEATURES = [
     # file, kicker, title lines, sub lines, focus, card on right?
     ("overview-dark.png", "EXPLORE", ["Every archive.", "Like a folder."],
@@ -223,13 +194,93 @@ FEATURES = [
      ["Placements, meta files and game", "text, shown as clean XML."], (0.3, 0.3), False),
 ]
 
+RAPID = {
+    "compat": ("COMPATIBLE", "Your OpenIV mods and .oiv packages just work."),
+    "undo": ("SAFE", "Every change can be undone."),
+    "plugins": ("EXTENSIBLE", "Sandboxed WebAssembly plugins."),
+    "games": ("GAMES", "GTA V  ·  Red Dead Redemption 2  ·  GTA IV"),
+    "platforms": ("CROSS-PLATFORM", "Linux  ·  macOS  ·  Windows"),
+    "next": ("NEXT", "Ready for GTA VI on PC."),
+}
+ALL_RAPID = ["compat", "undo", "plugins", "games", "platforms", "next"]
+
+
+def even(start, length, items):
+    """Place items back to back, `length` seconds each, from `start`."""
+    return [(it, start + i * length, start + (i + 1) * length) for i, it in enumerate(items)]
+
+
+CUTS = {
+    "classic": dict(
+        total=52.8, flash=0.55,
+        intro=[(0.0, 2.4), (2.4, 4.8)],
+        logo=(4.8, 9.6),
+        features=even(9.6, 4.8, range(6)),
+        rapid=(38.4, 45.6, ALL_RAPID),
+        end=45.6,
+    ),
+    # 120 BPM, 2 s bars; the track opens up at 8 s, changes again at 40 s, rings out from ~57 s
+    "long": dict(
+        total=60.0, flash=0.3,
+        intro=[(0.0, 4.0), (4.0, 8.0)],
+        logo=(8.0, 12.0),
+        features=even(12.0, 4.0, range(6)),
+        rapid=(36.0, 48.0, ALL_RAPID),
+        end=48.0,
+    ),
+    "short": dict(
+        total=30.0, flash=0.0,
+        intro=[],
+        logo=(0.0, 4.0),
+        features=even(4.0, 4.0, [0, 1, 4]),
+        rapid=(16.0, 22.0, ["compat", "games", "platforms"]),
+        end=22.0,
+    ),
+}
+CUT = CUTS["classic"]
+
+
+def flash(f, lt, strength, length=0.5):
+    fl = clamp(1 - lt / length) * strength
+    if fl > 0:
+        f.alpha_composite(Image.new("RGBA", (W, H), (255, 140, 60, int(255 * fl))))
+
+
+# ---------------------------------------------------------------- scenes
+def scene_intro(f, t):
+    lines = CUT["intro"]
+    if not lines:
+        return
+    (s1, e1), (s2, e2) = lines
+    a, dy = reveal(t, s1 + 0.3, e1 - 0.1)
+    text(f, "JANUARY 2022", W / 2, 420, "Inter-SemiBold.ttf", 30, ORANGE, a, "c", dy, tracking=8)
+    text(f, "OpenIV ships its last release.", W / 2, 475, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
+    a, dy = reveal(t, s2 + 0.1, e2 - 0.05, 30)
+    text(f, "But modding never stopped.", W / 2, 490, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
+
+
+def scene_logo(f, t):
+    s, e = CUT["logo"]
+    if not (s <= t <= e):
+        return
+    lt = t - s
+    a = fade(t, s, e, 0.15, 0.4)
+    flash(f, lt, CUT["flash"])
+    sc = 1.25 - 0.25 * ease_out(lt / 0.8) + 0.03 * lt
+    size = int(200 * sc)
+    paste(f, logo(size), W / 2 - size / 2, 300 - (size - 200) / 2, a)
+    a2, dy = reveal(t, s + 0.35, e, 30)
+    text(f, "OpenRAGE", W / 2, 540, "InterDisplay-Black.ttf", 150, FG, a2, "c", dy)
+    a3, dy = reveal(t, s + 0.8, e, 20)
+    text(f, "The open-source successor to OpenIV", W / 2, 735, "InterDisplay-Medium.ttf", 46, MUTED, a3, "c", dy)
+
 
 def scene_features(f, t):
-    for i, (img, kicker, title, sub, focus, right) in enumerate(FEATURES):
-        s = (4 + 2 * i) * BAR
-        e = s + 2 * BAR
+    for slot, (i, s, e) in enumerate(CUT["features"]):
         if not (s - 0.1 <= t <= e + 0.1):
             continue
+        img, kicker, title, sub, focus, _ = FEATURES[i]
+        right = slot % 2 == 0  # alternate sides in every cut
         lt = t - s
         a = fade(t, s, e, 0.45, 0.35)
         src = shot(img)
@@ -244,17 +295,14 @@ def scene_features(f, t):
             cx = 80 - slide + out
             tx = cw + 80 + 80
         cy = (H - chh) / 2 + 10
-        zoom = 1.0 + 0.16 * ease_in_out(lt / (2 * BAR))
+        zoom = 1.0 + 0.16 * ease_in_out(lt / (e - s))
         card(f, img, cx, cy, cw, zoom, focus, a)
-        # text block
         base = 330
         ak, dyk = reveal(t, s + 0.2, e - 0.05, 25)
         text(f, kicker, tx, base, "Inter-Bold.ttf", 26, ORANGE, ak, dy=dyk, tracking=7)
-        bar_a = ak
-        if bar_a > 0:
-            d = ImageDraw.Draw(f)
+        if ak > 0:
             ln = 60 * ease_out((lt - 0.2) / 0.6)
-            d.rectangle((tx, base - 22, tx + ln, base - 18), fill=ORANGE + (int(255 * bar_a),))
+            ImageDraw.Draw(f).rectangle((tx, base - 22, tx + ln, base - 18), fill=ORANGE + (int(255 * ak),))
         for j, line in enumerate(title):
             al, dyl = reveal(t, s + 0.35 + 0.12 * j, e - 0.05, 35)
             text(f, line, tx, base + 50 + j * 86, "InterDisplay-ExtraBold.ttf", 76, FG, al, dy=dyl)
@@ -263,71 +311,57 @@ def scene_features(f, t):
             text(f, line, tx, base + 255 + j * 46, "InterDisplay-Regular.ttf", 34, MUTED, al, dy=dyl)
 
 
-RAPID = [
-    ("COMPATIBLE", "Your OpenIV mods folder just works."),
-    ("PACKAGES", "Install .oiv packages."),
-    ("SAFE", "Every change can be undone."),
-    ("EXTENSIBLE", "Sandboxed WebAssembly plugins."),
-    ("GAMES", "GTA V  ·  Red Dead Redemption 2  ·  GTA IV"),
-    ("NEXT", "Ready for GTA VI on PC."),
-]
-
-
 @lru_cache(None)
 def navmesh_bg():
     im = shot("nav-mesh.png").resize((W, int(W * 798 / 1155)), Image.BICUBIC)
     im = im.crop((0, (im.height - H) // 2, W, (im.height - H) // 2 + H))
     im = im.filter(ImageFilter.GaussianBlur(6)).convert("RGBA")
-    dark = Image.new("RGBA", (W, H), BG + (185,))
-    im.alpha_composite(dark)
+    im.alpha_composite(Image.new("RGBA", (W, H), BG + (185,)))
     return im
 
 
 def scene_rapid(f, t):
-    s, e = 16 * BAR, 19 * BAR
+    s, e, keys = CUT["rapid"]
     if not (s <= t <= e):
         return
     a = fade(t, s, e, 0.3, 0.2)
-    bgi = navmesh_bg()
     zoom = 1 + 0.08 * (t - s) / (e - s)
     w2, h2 = int(W * zoom), int(H * zoom)
-    z = bgi.resize((w2, h2), Image.BILINEAR).crop(((w2 - W) // 2, (h2 - H) // 2, (w2 - W) // 2 + W, (h2 - H) // 2 + H))
+    z = navmesh_bg().resize((w2, h2), Image.BILINEAR).crop(
+        ((w2 - W) // 2, (h2 - H) // 2, (w2 - W) // 2 + W, (h2 - H) // 2 + H))
     paste(f, z, 0, 0, a)
-    step = (e - s) / len(RAPID)
-    for i, (k, line) in enumerate(RAPID):
-        cs = s + i * step
-        ce = cs + step
+    step = (e - s) / len(keys)
+    for i, key in enumerate(keys):
+        k, line = RAPID[key]
+        cs, ce = s + i * step, s + (i + 1) * step
         if not (cs <= t <= ce):
             continue
         p = ease_out((t - cs) / 0.35)
-        al = min(p, clamp((ce - t) / 0.12))
+        al = min(p, clamp((ce - t) / 0.15))
         dx = (1 - p) * 60
         text(f, k, W / 2, 440, "Inter-Bold.ttf", 28, ORANGE, al, "c", tracking=9)
         size = 84 if len(line) < 34 else 70
         text(f, line, W / 2 + dx, 495, "InterDisplay-ExtraBold.ttf", size, FG, al, "c")
-        # progress dots
-        for j in range(len(RAPID)):
+        x0 = W / 2 - (len(keys) - 1) * 15
+        for j in range(len(keys)):
             col = ORANGE if j == i else (90, 92, 100)
-            ImageDraw.Draw(f).ellipse((W / 2 - 75 + j * 30 - 5, 660, W / 2 - 75 + j * 30 + 5, 670), fill=col + (255,))
+            ImageDraw.Draw(f).ellipse((x0 + j * 30 - 5, 660, x0 + j * 30 + 5, 670), fill=col + (255,))
 
 
 def scene_end(f, t):
-    s = 19 * BAR
+    s, total = CUT["end"], CUT["total"]
     if t < s:
         return
     lt = t - s
-    fl = clamp(1 - lt / 0.6) * 0.5
-    if fl > 0:
-        f.alpha_composite(Image.new("RGBA", (W, H), (255, 140, 60, int(255 * fl))))
-    a = fade(t, s, TOTAL + 1, 0.2, 0.1)
+    flash(f, lt, CUT["flash"] * 0.9, 0.6)
+    a = fade(t, s, total + 1, 0.2, 0.1)
     paste(f, logo(150), W / 2 - 75, 200, a)
-    a2, dy = reveal(t, s + 0.2, TOTAL + 1, 25)
+    a2, dy = reveal(t, s + 0.2, total + 1, 25)
     text(f, "OpenRAGE", W / 2, 370, "InterDisplay-Black.ttf", 130, FG, a2, "c", dy)
-    a3, dy = reveal(t, s + 0.6, TOTAL + 1, 20)
-    text(f, "Mod GTA V. Explore Red Dead Redemption 2. On Linux and Windows.", W / 2, 545,
+    a3, dy = reveal(t, s + 0.6, total + 1, 20)
+    text(f, "Mod GTA V. Explore Red Dead Redemption 2. On Linux, macOS and Windows.", W / 2, 545,
          "InterDisplay-Medium.ttf", 40, MUTED, a3, "c", dy)
-    a4, dy = reveal(t, s + 1.1, TOTAL + 1, 20)
-    # pill with the URL
+    a4, dy = reveal(t, s + 1.1, total + 1, 20)
     url = "two-play.github.io/openrage"
     lay = text_layer(url, "InterDisplay-Bold.ttf", 44, FG)
     pw, ph = lay.width + 80, 90
@@ -336,20 +370,18 @@ def scene_end(f, t):
     ImageDraw.Draw(pill).rounded_rectangle((0, 0, pw - 1, ph - 1), ph // 2, fill=ORANGE + (255,))
     paste(f, pill, px, py, a4)
     paste(f, lay, px + 40, py + 17, a4)
-    a5, dy = reveal(t, s + 1.5, TOTAL + 1, 10)
+    a5, dy = reveal(t, s + 1.5, total + 1, 10)
     text(f, "FREE  ·  OPEN SOURCE  ·  GPL-3.0", W / 2, 800, "Inter-SemiBold.ttf", 26, FG, a5, "c", dy, tracking=6)
     text(f, "Independent community project. Not affiliated with or endorsed by Rockstar Games, Take-Two Interactive or the OpenIV team. No game files included.",
          W / 2, 1010, "Inter-Regular.ttf", 19, (110, 112, 120), a5, "c")
-    # final fade to black
-    fb = clamp((t - (TOTAL - 1.2)) / 1.2)
+    fb = clamp((t - (total - 1.2)) / 1.2)
     if fb > 0:
         f.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(255 * fb))))
 
 
 def render(t):
     f = BG_IMG.copy()
-    if t < 2 * BAR:
-        scene_intro(f, t)
+    scene_intro(f, t)
     scene_logo(f, t)
     scene_features(f, t)
     scene_rapid(f, t)
@@ -360,25 +392,43 @@ def render(t):
     return f.convert("RGB")
 
 
+def preview_times():
+    c = CUT
+    ts = [(s + e) / 2 for s, e in c["intro"]] + [c["logo"][0] + 1.5]
+    ts += [s + 2.0 for _, s, _ in c["features"]]
+    s, e, keys = c["rapid"]
+    ts += [s + (i + 0.6) * (e - s) / len(keys) for i in range(len(keys))]
+    ts += [c["end"] + 3.0]
+    return ts
+
+
 def main():
-    out = sys.argv[1]
-    if "--preview" in sys.argv:
+    global CUT
+    args = sys.argv[1:]
+    cut = "classic"
+    if "--cut" in args:
+        i = args.index("--cut")
+        cut = args[i + 1]
+        del args[i : i + 2]
+    CUT = CUTS[cut]
+    out = args[0]
+    if "--preview" in args:
         os.makedirs(out, exist_ok=True)
-        for sec in [1.5, 3.8, 6.0, 9.0, 11.5, 13, 17.5, 22, 27, 32, 37, 39.5, 41, 43, 47, 50]:
-            render(sec).save(os.path.join(out, f"f{sec:05.1f}.png"))
+        for sec in preview_times():
+            render(sec).save(os.path.join(out, f"{cut}-{sec:05.1f}.png"))
         return
-    n = int(TOTAL * FPS)
+    n = int(round(CUT["total"] * FPS))
     ff = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-         "-i", "-", "-i", sys.argv[2], "-map", "0:v", "-map", "1:a", "-c:v", "libx264",
+         "-i", "-", "-i", args[1], "-map", "0:v", "-map", "1:a", "-c:v", "libx264",
          "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-c:a", "aac",
-         "-b:a", "192k", "-shortest", out],
+         "-b:a", "192k", "-t", str(CUT["total"]), out],
         stdin=subprocess.PIPE,
     )
     for i in range(n):
         ff.stdin.write(render(i / FPS).tobytes())
-        if i % 150 == 0:
-            print(f"{i}/{n}", flush=True)
+        if i % 300 == 0:
+            print(f"{cut} {i}/{n}", flush=True)
     ff.stdin.close()
     ff.wait()
     print("done", out)
