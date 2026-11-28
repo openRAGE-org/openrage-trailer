@@ -7,7 +7,7 @@ Cuts (all times in seconds, see CUTS below):
   classic  52.8 s, for the synthesised tracks (100 BPM, 2.4 s bars)
   long     60 s, for a 120 BPM track with 2 s bars (built on "Fluctuation 5 (60)")
   short    30 s, same grid as long, without the intro
-  gta6     30 s for "Neutrality 7 (30)" (120 BPM), with a GTA VI highlight on the peak at 20 s
+  gta6     30 s for "Neutrality 7 (30)" (120 BPM): opens on GTA VI, GTA VI highlight on the peak at 20 s
 """
 import math
 import os
@@ -200,7 +200,7 @@ RAPID = {
     "undo": ("SAFE", "Every change can be undone."),
     "plugins": ("EXTENSIBLE", "Sandboxed WebAssembly plugins."),
     "games": ("GAMES", "GTA V  ·  Red Dead Redemption 2  ·  GTA IV"),
-    "platforms": ("CROSS-PLATFORM", "Linux  ·  macOS  ·  Windows"),
+    "platforms": ("CROSS-PLATFORM", "Windows  ·  Linux  ·  macOS"),
     "next": ("NEXT", "Ready for GTA VI on PC."),
 }
 ALL_RAPID = ["compat", "undo", "plugins", "games", "platforms", "next"]
@@ -239,14 +239,16 @@ CUTS = {
         rapid=(16.0, 22.0, ["compat", "games", "platforms"]),
         end=22.0,
     ),
-    # "Neutrality 7 (30)": 120 BPM, quiet until the drop at 4.0 s, peak at 20 s, final hit ~28 s
+    # "Neutrality 7 (30)": 120 BPM, quiet until the drop at 4.0 s, peak at 20 s, final hit ~28 s.
+    # Opens on GTA VI (hook), pays it off on the peak.
     "gta6": dict(
         total=30.0, flash=0.45, end_flash=0.0,
-        intro=[(0.0, 2.0, None, "One tool for every RAGE game."),
-               (2.0, 4.0, None, "Including the next one.")],
+        intro=[],
+        hook=(0.0, 4.0),
         logo=(4.0, 8.0),
         features=even(8.0, 4.0, [0, 1, 4]),
         gta6=(20.0, 26.0),
+        end_line="Explore GTA VI. Mod GTA V. On Windows, Linux and macOS.",
         end=26.0,
     ),
 }
@@ -370,7 +372,8 @@ def scene_end(f, t):
     a2, dy = reveal(t, s + 0.2, total + 1, 25)
     text(f, "OpenRAGE", W / 2, 370, "InterDisplay-Black.ttf", 130, FG, a2, "c", dy)
     a3, dy = reveal(t, s + 0.6, total + 1, 20)
-    text(f, "Mod GTA V. Explore Red Dead Redemption 2. On Linux, macOS and Windows.", W / 2, 545,
+    line = CUT.get("end_line", "Mod GTA V. Explore Red Dead Redemption 2. On Windows, Linux and macOS.")
+    text(f, line, W / 2, 545,
          "InterDisplay-Medium.ttf", 40, MUTED, a3, "c", dy)
     a4, dy = reveal(t, s + 1.1, total + 1, 20)
     url = "two-play.github.io/openrage"
@@ -429,20 +432,20 @@ def scene_gta6(f, t):
         paste(f, rg, W / 2 - rg.width / 2, 470 - rg.height / 2, a * 0.35 * (1 - rp))
     flash(f, lt, CUT["flash"] * 1.3, 0.6)
     ak, dyk = reveal(t, s + 0.05, e, 20)
-    text(f, "NEXT UP", W / 2, 230, "Inter-Bold.ttf", 34, ORANGE, ak, "c", dyk, tracking=12)
+    text(f, "EARLY SUPPORT", W / 2, 230, "Inter-Bold.ttf", 34, ORANGE, ak, "c", dyk, tracking=12)
     # big title, scaling in
     sc = 1.35 - 0.35 * ease_out(lt / 0.7) + 0.015 * lt
     size = int(260 * sc)
     lay = text_layer("GTA VI", "InterDisplay-Black.ttf", size, FG)
     paste(f, lay, W / 2 - lay.width / 2, 470 - lay.height / 2 - 20, a)
     al, dy = reveal(t, s + 0.6, e, 25)
-    text(f, "OpenRAGE will be ready.", W / 2, 640, "InterDisplay-ExtraBold.ttf", 64, FG, al, "c", dy)
+    text(f, "Browse its archives today.", W / 2, 640, "InterDisplay-ExtraBold.ttf", 64, FG, al, "c", dy)
     al, dy = reveal(t, s + 1.0, e, 15)
-    text(f, "Support follows as fast as possible once GTA VI comes to PC.", W / 2, 735,
+    text(f, "More formats follow, update by update.", W / 2, 735,
          "InterDisplay-Regular.ttf", 34, MUTED, al, "c", dy)
     # already supported games as chips
     al, dy = reveal(t, s + 2.0, e, 10)
-    text(f, "ALREADY SUPPORTED", W / 2, 850, "Inter-SemiBold.ttf", 22, MUTED, al, "c", dy, tracking=7)
+    text(f, "ALSO SUPPORTED", W / 2, 850, "Inter-SemiBold.ttf", 22, MUTED, al, "c", dy, tracking=7)
     chips = ["GTA V", "Red Dead Redemption 2", "GTA IV"]
     lays = [text_layer(c, "InterDisplay-SemiBold.ttf", 30, FG) for c in chips]
     widths = [l.width + 48 for l in lays]
@@ -457,9 +460,37 @@ def scene_gta6(f, t):
         x += w + 20
 
 
+def scene_hook(f, t):
+    """Cold open on GTA VI over the quiet intro of the track; cut to the logo on the drop."""
+    if "hook" not in CUT:
+        return
+    s, e = CUT["hook"]
+    if not (s <= t <= e):
+        return
+    lt = t - s
+    out = clamp((e - t) / 0.12)  # hard-ish cut on the drop
+    g = glow_disc(300, ORANGE_D + (130,), 130)
+    breathe = 0.55 + 0.45 * ease_in_out(lt / (e - s))
+    paste(f, g, W / 2 - g.width / 2, 470 - g.height / 2, breathe * out)
+    for k in range(2):
+        rp = ((lt + k * 1.0) % 2.0) / 2.0
+        r = int(240 + 420 * rp)
+        rg = ring(r, 2, 255)
+        paste(f, rg, W / 2 - rg.width / 2, 470 - rg.height / 2, 0.25 * (1 - rp) * out * clamp(lt / 1.0))
+    a = min(ease_out((lt - 0.2) / 1.2), out)
+    size = int(230 + 40 * ease_out(lt / (e - s)))
+    lay = text_layer("GTA VI", "InterDisplay-Black.ttf", size, FG)
+    paste(f, lay, W / 2 - lay.width / 2, 470 - lay.height / 2 - 20, a)
+    al, dy = reveal(t, s + 1.6, e, 20)
+    text(f, "Explore it.", W / 2, 650, "InterDisplay-ExtraBold.ttf", 64, FG, min(al, out), "c", dy)
+    al, dy = reveal(t, s + 2.4, e, 15)
+    text(f, "Every archive, open in your hands.", W / 2, 745, "InterDisplay-Regular.ttf", 34, MUTED, min(al, out), "c", dy)
+
+
 def render(t):
     f = BG_IMG.copy()
     scene_intro(f, t)
+    scene_hook(f, t)
     scene_logo(f, t)
     scene_features(f, t)
     scene_rapid(f, t)
@@ -474,6 +505,8 @@ def render(t):
 def preview_times():
     c = CUT
     ts = [(i[0] + i[1]) / 2 for i in c["intro"]] + [c["logo"][0] + 1.5]
+    if "hook" in c:
+        ts = [1.0, 3.5] + ts
     ts += [s + 2.0 for _, s, _ in c["features"]]
     if "rapid" in c:
         s, e, keys = c["rapid"]
