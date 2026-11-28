@@ -9,6 +9,7 @@ The picture is generated with Pillow; the timing of every scene is set per cut i
 | `openrage-trailer-v2.mp4` | `classic` | 53 s | dark cinematic / trap, D minor (`music_v2.py`, synthesised) |
 | `openrage-trailer-fluctuation-60s.mp4` | `long` | 60 s | "Fluctuation 5 (60)", Audio Network (licensed library track, not in the repo) |
 | `openrage-trailer-fluctuation-30s.mp4` | `short` | 30 s | the same track, 0–22.2 s crossfaded into its ending from 51.8 s |
+| `openrage-trailer-gta6-30s.mp4` | `gta6` | 30 s | "Neutrality 7 (30)", Audio Network (GB-FFM-26-07530), with a GTA VI highlight |
 
 The synthesised tracks need no licence. "Fluctuation 5" is production music from Audio Network
 (ISRC GB-FFM-26-02476); publishing a video with it needs a matching Audio Network licence.

@@ -7,6 +7,7 @@ Cuts (all times in seconds, see CUTS below):
   classic  52.8 s, for the synthesised tracks (100 BPM, 2.4 s bars)
   long     60 s, for a 120 BPM track with 2 s bars (built on "Fluctuation 5 (60)")
   short    30 s, same grid as long, without the intro
+  gta6     30 s for "Neutrality 7 (30)" (120 BPM), with a GTA VI highlight on the peak at 20 s
 """
 import math
 import os
@@ -212,8 +213,9 @@ def even(start, length, items):
 
 CUTS = {
     "classic": dict(
-        total=52.8, flash=0.55,
-        intro=[(0.0, 2.4), (2.4, 4.8)],
+        total=52.8, flash=0.55, end_flash=0.5,
+        intro=[(0.0, 2.4, "JANUARY 2022", "OpenIV ships its last release."),
+               (2.4, 4.8, None, "But modding never stopped.")],
         logo=(4.8, 9.6),
         features=even(9.6, 4.8, range(6)),
         rapid=(38.4, 45.6, ALL_RAPID),
@@ -221,20 +223,31 @@ CUTS = {
     ),
     # 120 BPM, 2 s bars; the track opens up at 8 s, changes again at 40 s, rings out from ~57 s
     "long": dict(
-        total=60.0, flash=0.3,
-        intro=[(0.0, 4.0), (4.0, 8.0)],
+        total=60.0, flash=0.3, end_flash=0.27,
+        intro=[(0.0, 4.0, "JANUARY 2022", "OpenIV ships its last release."),
+               (4.0, 8.0, None, "But modding never stopped.")],
         logo=(8.0, 12.0),
         features=even(12.0, 4.0, range(6)),
         rapid=(36.0, 48.0, ALL_RAPID),
         end=48.0,
     ),
     "short": dict(
-        total=30.0, flash=0.0,
+        total=30.0, flash=0.0, end_flash=0.0,
         intro=[],
         logo=(0.0, 4.0),
         features=even(4.0, 4.0, [0, 1, 4]),
         rapid=(16.0, 22.0, ["compat", "games", "platforms"]),
         end=22.0,
+    ),
+    # "Neutrality 7 (30)": 120 BPM, quiet until the drop at 4.0 s, peak at 20 s, final hit ~28 s
+    "gta6": dict(
+        total=30.0, flash=0.45, end_flash=0.0,
+        intro=[(0.0, 2.0, None, "One tool for every RAGE game."),
+               (2.0, 4.0, None, "Including the next one.")],
+        logo=(4.0, 8.0),
+        features=even(8.0, 4.0, [0, 1, 4]),
+        gta6=(20.0, 26.0),
+        end=26.0,
     ),
 }
 CUT = CUTS["classic"]
@@ -248,15 +261,11 @@ def flash(f, lt, strength, length=0.5):
 
 # ---------------------------------------------------------------- scenes
 def scene_intro(f, t):
-    lines = CUT["intro"]
-    if not lines:
-        return
-    (s1, e1), (s2, e2) = lines
-    a, dy = reveal(t, s1 + 0.3, e1 - 0.1)
-    text(f, "JANUARY 2022", W / 2, 420, "Inter-SemiBold.ttf", 30, ORANGE, a, "c", dy, tracking=8)
-    text(f, "OpenIV ships its last release.", W / 2, 475, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
-    a, dy = reveal(t, s2 + 0.1, e2 - 0.05, 30)
-    text(f, "But modding never stopped.", W / 2, 490, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
+    for n, (s, e, kicker, line) in enumerate(CUT["intro"]):
+        a, dy = reveal(t, s + (0.3 if n == 0 else 0.1), e - 0.08, 35 if kicker else 30)
+        if kicker:
+            text(f, kicker, W / 2, 420, "Inter-SemiBold.ttf", 30, ORANGE, a, "c", dy, tracking=8)
+        text(f, line, W / 2, 475 if kicker else 490, "InterDisplay-Bold.ttf", 76, FG, a, "c", dy)
 
 
 def scene_logo(f, t):
@@ -321,6 +330,8 @@ def navmesh_bg():
 
 
 def scene_rapid(f, t):
+    if "rapid" not in CUT:
+        return
     s, e, keys = CUT["rapid"]
     if not (s <= t <= e):
         return
@@ -353,7 +364,7 @@ def scene_end(f, t):
     if t < s:
         return
     lt = t - s
-    flash(f, lt, CUT["flash"] * 0.9, 0.6)
+    flash(f, lt, CUT["end_flash"], 0.6)
     a = fade(t, s, total + 1, 0.2, 0.1)
     paste(f, logo(150), W / 2 - 75, 200, a)
     a2, dy = reveal(t, s + 0.2, total + 1, 25)
@@ -379,12 +390,80 @@ def scene_end(f, t):
         f.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(255 * fb))))
 
 
+@lru_cache(None)
+def glow_disc(r, color, blur):
+    pad = blur * 3
+    im = Image.new("RGBA", (2 * (r + pad), 2 * (r + pad)), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((pad, pad, pad + 2 * r, pad + 2 * r), fill=color)
+    return im.filter(ImageFilter.GaussianBlur(blur))
+
+
+@lru_cache(None)
+def ring(r, width, alpha):
+    im = Image.new("RGBA", (2 * r + 4, 2 * r + 4), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((2, 2, 2 * r + 2, 2 * r + 2), outline=ORANGE + (alpha,), width=width)
+    return im
+
+
+def scene_gta6(f, t):
+    """GTA VI highlight: big title on a glow that pulses with the beat (120 BPM)."""
+    if "gta6" not in CUT:
+        return
+    s, e = CUT["gta6"]
+    if not (s <= t <= e):
+        return
+    lt = t - s
+    a = fade(t, s, e, 0.05, 0.3)
+    # darker stage
+    paste(f, Image.new("RGBA", (W, H), (6, 6, 8, 170)), 0, 0, a)
+    # glow pulsing on each beat
+    beat = (lt % 0.5) / 0.5
+    pulse = 0.75 + 0.25 * (1 - ease_out(beat))
+    g = glow_disc(330, ORANGE_D + (150,), 120)
+    paste(f, g, W / 2 - g.width / 2, 470 - g.height / 2, a * pulse)
+    # rings expanding from the centre on every bar (2 s)
+    for k in range(3):
+        rp = ((lt + k * 0.67) % 2.0) / 2.0
+        r = int(220 + 520 * rp)
+        rg = ring(r, 3, 255)
+        paste(f, rg, W / 2 - rg.width / 2, 470 - rg.height / 2, a * 0.35 * (1 - rp))
+    flash(f, lt, CUT["flash"] * 1.3, 0.6)
+    ak, dyk = reveal(t, s + 0.05, e, 20)
+    text(f, "NEXT UP", W / 2, 230, "Inter-Bold.ttf", 34, ORANGE, ak, "c", dyk, tracking=12)
+    # big title, scaling in
+    sc = 1.35 - 0.35 * ease_out(lt / 0.7) + 0.015 * lt
+    size = int(260 * sc)
+    lay = text_layer("GTA VI", "InterDisplay-Black.ttf", size, FG)
+    paste(f, lay, W / 2 - lay.width / 2, 470 - lay.height / 2 - 20, a)
+    al, dy = reveal(t, s + 0.6, e, 25)
+    text(f, "OpenRAGE will be ready.", W / 2, 640, "InterDisplay-ExtraBold.ttf", 64, FG, al, "c", dy)
+    al, dy = reveal(t, s + 1.0, e, 15)
+    text(f, "Support follows as fast as possible once GTA VI comes to PC.", W / 2, 735,
+         "InterDisplay-Regular.ttf", 34, MUTED, al, "c", dy)
+    # already supported games as chips
+    al, dy = reveal(t, s + 2.0, e, 10)
+    text(f, "ALREADY SUPPORTED", W / 2, 850, "Inter-SemiBold.ttf", 22, MUTED, al, "c", dy, tracking=7)
+    chips = ["GTA V", "Red Dead Redemption 2", "GTA IV"]
+    lays = [text_layer(c, "InterDisplay-SemiBold.ttf", 30, FG) for c in chips]
+    widths = [l.width + 48 for l in lays]
+    x = W / 2 - (sum(widths) + 20 * (len(chips) - 1)) / 2
+    for j, (l, w) in enumerate(zip(lays, widths)):
+        ac, dyc = reveal(t, s + 2.2 + 0.25 * j, e, 15)
+        pill = Image.new("RGBA", (w, 58), (0, 0, 0, 0))
+        ImageDraw.Draw(pill).rounded_rectangle((0, 0, w - 1, 57), 29, fill=(255, 255, 255, 18),
+                                               outline=(255, 255, 255, 60), width=1)
+        paste(f, pill, x, 895 + dyc, ac)
+        paste(f, l, x + 24, 895 + dyc + 9, ac)
+        x += w + 20
+
+
 def render(t):
     f = BG_IMG.copy()
     scene_intro(f, t)
     scene_logo(f, t)
     scene_features(f, t)
     scene_rapid(f, t)
+    scene_gta6(f, t)
     scene_end(f, t)
     fi = clamp(1 - t / 0.8)
     if fi > 0:
@@ -394,10 +473,13 @@ def render(t):
 
 def preview_times():
     c = CUT
-    ts = [(s + e) / 2 for s, e in c["intro"]] + [c["logo"][0] + 1.5]
+    ts = [(i[0] + i[1]) / 2 for i in c["intro"]] + [c["logo"][0] + 1.5]
     ts += [s + 2.0 for _, s, _ in c["features"]]
-    s, e, keys = c["rapid"]
-    ts += [s + (i + 0.6) * (e - s) / len(keys) for i in range(len(keys))]
+    if "rapid" in c:
+        s, e, keys = c["rapid"]
+        ts += [s + (i + 0.6) * (e - s) / len(keys) for i in range(len(keys))]
+    if "gta6" in c:
+        ts += [c["gta6"][0] + 0.3, c["gta6"][0] + 3.5]
     ts += [c["end"] + 3.0]
     return ts
 
